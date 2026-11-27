@@ -6,52 +6,29 @@ const ZERO_MULT = { 1: 31, 2: 8, 3: 8, 4: 2 };
 const DUO_BASE_WIN = 20;
 const DUO_BASE_LOSS = 20;
 
-/* Predictions: n predictions => x(1 + n/10).  1 -> 1.1, 2 -> 1.2, 10 -> 2.0, 11 -> 2.1 ...
-   Perfect:   gaining Elo => multiplied,  losing Elo => divided
-   Imperfect: gaining Elo => divided,     losing Elo => multiplied */
+/* Predictions: n predictions => x(1 + n/10). */
 const predMultOf = (n) => (10 + n) / 10;
 
-/* Solos: base Elo LOST when you finish behind an opponent (same numbers as the win base by default) */
-const POS_LOSS = { ...POS_BASE };
+/* Dynamic opponent multiplier: average opponent Elo / 1000 */
+const opponentScaleOf = (ratings) =>
+  ratings.length
+    ? (ratings.reduce((sum, elo) => sum + elo, 0) / ratings.length) / 1000
+    : 0;
 
-/* ---------- Elo gap factor (replaces the old "others" + "upset" system) ----------
-   gap    = YOUR Elo - OPPONENT Elo   (Duos: YOUR TEAM average - OPPONENT TEAM average)
-   x      = |gap| / ELO_GAP_SCALE
-   factor = 1 + (ELO_FACTOR_MAX - 1) * tanh(x^2 / 4)
-   -> 1.00 at equal Elo, ~1.03 at 100 gap, ~1.5 at 400, ~2.8 at 1000, never above ELO_FACTOR_MAX.
-   You have MORE Elo:  win = reward / factor,  loss = penalty x factor
-   You have LESS Elo:  win = reward x factor,  loss = penalty / factor */
-const ELO_GAP_SCALE = 400;
-const ELO_FACTOR_MAX = 3;
+/* Rank decay */
+const RANK_DECAY = 0.025;
+const RANK_MIN_MULT = 0.25;
 
-const gapFactor = (gap) => {
-  const x = Math.abs(gap) / ELO_GAP_SCALE;
-  return 1 + (ELO_FACTOR_MAX - 1) * Math.tanh(x * x / 4);
-};
+const rankIndexOf = (elo) =>
+  Math.min(Math.floor(Math.max(elo, 0) / 100), 29);
 
-// Signed Elo for one matchup. base is a positive number, gap = my Elo - their Elo.
-function gapElo(base, won, gap) {
-  const f = gapFactor(gap);
-  const stronger = gap > 0;
-  if (won) return stronger ? base / f : base * f;
-  return -(stronger ? base * f : base / f);
-}
+let eloMode = null;
 
-/* Rank decay: higher rank = smaller gains (index 0 = Bronze I ... 29 = top rank) */
-const RANK_DECAY = 0.025;     // each rank removes 2.5% of gains
-const RANK_MIN_MULT = 0.25;   // gains never drop below x0.25
-
-/* Same logic as rankFor() in ranks.js: 100 Elo per division, 0 = Bronze I ... 29 = Obsidian V (2,900+) */
-const rankIndexOf = (elo) => Math.min(Math.floor(Math.max(elo, 0) / 100), 29);
-
-let eloMode = null;   // "solo" or "duo": which gamemode this game is for
-
-// The player's numbers for the chosen gamemode (Solos or Duos)
 const viewOf = (p) => forMode(p, eloMode);
-const netOf = (p) => n0(viewOf(p).gross_elo_earned) - n0(viewOf(p).gross_elo_lost);
+const netOf = (p) =>
+  n0(viewOf(p).gross_elo_earned) - n0(viewOf(p).gross_elo_lost);
 const sgn = (x) => (x > 0 ? "+" : "") + x;
 
-/* Points -> multiplier: 310 points => x1.310, 90 points => x1.090 */
 const pointsMultOf = (pts) => 1 + pts / 1000;
 
 /* ---------- Opening ---------- */
@@ -67,47 +44,66 @@ function openElo() {
   $("eloModal").classList.remove("hidden");
 }
 
-$("eloCancel").onclick = () => $("eloModal").classList.add("hidden");
+$("eloCancel").onclick = () =>
+  $("eloModal").classList.add("hidden");
 
-// Picking a gamemode. Solos and Duos have different layouts, so changing the gamemode rebuilds the board.
 function pickEloMode(m) {
   const changed = eloMode !== m;
   eloMode = m;
+
   $("modeSolo").classList.toggle("on", m === "solo");
   $("modeDuo").classList.toggle("on", m === "duo");
-  if (changed || $("eloBoard").classList.contains("hidden")) buildEloBoard();
-  else recalcElo();
+
+  if (changed || $("eloBoard").classList.contains("hidden"))
+    buildEloBoard();
+  else
+    recalcElo();
 }
+
 $("modeSolo").onclick = () => pickEloMode("solo");
 $("modeDuo").onclick = () => pickEloMode("duo");
 
 /* ---------- Player slots ---------- */
-// duo = true: no Points / Position boxes here, those belong to the team
 function makeSlot(i, duo) {
   const s = document.createElement("div");
   s.className = "slot";
 
   s.innerHTML = `
-    <div class="field"><label>ID</label><input id="e${i}_id" placeholder="Type an ID" autocomplete="off"></div>
+    <div class="field">
+      <label>ID</label>
+      <input id="e${i}_id" placeholder="Type an ID" autocomplete="off">
+    </div>
     <div class="sh" id="e${i}_head"></div>
-    <div class="field"><label>Perfect Predictions</label><input id="e${i}_perf" placeholder="0" inputmode="numeric" autocomplete="off"></div>
-    <div class="field"><label>Imperfect Predictions</label><input id="e${i}_imp" placeholder="0" inputmode="numeric" autocomplete="off"></div>
+    <div class="field">
+      <label>Perfect Predictions</label>
+      <input id="e${i}_perf" placeholder="0" inputmode="numeric" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>Imperfect Predictions</label>
+      <input id="e${i}_imp" placeholder="0" inputmode="numeric" autocomplete="off">
+    </div>
     ${duo ? "" : `
-    <div class="field"><label>Points</label><input id="e${i}_pts" placeholder="0" inputmode="numeric" autocomplete="off"></div>
-    <div class="field"><label>Position</label>
-      <select id="e${i}_pos">
-        <option value="">Choose</option>
-        <option value="1">1</option>
-        <option value="2">2</option>
-        <option value="3">3</option>
-        <option value="4">4</option>
-      </select>
-    </div>`}
+      <div class="field">
+        <label>Points</label>
+        <input id="e${i}_pts" placeholder="0" inputmode="numeric" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Position</label>
+        <select id="e${i}_pos">
+          <option value="">Choose</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </div>
+    `}
     <div class="calc">
       <small>Calculated Elo</small>
       <span id="e${i}_calc">—</span>
       <small id="e${i}_why"></small>
-    </div>`;
+    </div>
+  `;
 
   s.querySelectorAll("input,select").forEach(el => {
     el.addEventListener("input", recalcElo);
@@ -117,30 +113,41 @@ function makeSlot(i, duo) {
   return s;
 }
 
-// Duos: one team = 2 players + one shared Points box. Team 0 = Position 1 (won), team 1 = Position 2 (lost).
+/* ---------- Duos teams ---------- */
 function makeTeam(t) {
   const wrap = document.createElement("div");
   wrap.className = "team " + (t === 0 ? "won" : "lost");
 
   const title = document.createElement("div");
   title.className = "team-title";
-  title.textContent = t === 0 ? "Position 1 · Won" : "Position 2 · Lost";
+  title.textContent =
+    t === 0 ? "Position 1 · Won" : "Position 2 · Lost";
+
   wrap.append(title);
 
   const slots = document.createElement("div");
   slots.className = "slots";
-  slots.append(makeSlot(t * 2, true), makeSlot(t * 2 + 1, true));
+  slots.append(
+    makeSlot(t * 2, true),
+    makeSlot(t * 2 + 1, true)
+  );
+
   wrap.append(slots);
 
   const pts = document.createElement("div");
   pts.className = "field team-pts";
-  pts.innerHTML = `<label>Points (both players get this)</label><input id="t${t}_pts" placeholder="0" inputmode="numeric" autocomplete="off">`;
+  pts.innerHTML = `
+    <label>Points (both players get this)</label>
+    <input id="t${t}_pts" placeholder="0" inputmode="numeric" autocomplete="off">
+  `;
+
   pts.querySelector("input").addEventListener("input", recalcElo);
   wrap.append(pts);
 
   return wrap;
 }
 
+/* ---------- Build board ---------- */
 function buildEloBoard() {
   const box = $("eloBoard");
   box.innerHTML = "";
@@ -153,13 +160,19 @@ function buildEloBoard() {
   } else {
     const slots = document.createElement("div");
     slots.className = "slots";
-    for (let i = 0; i < 4; i++) slots.append(makeSlot(i, false));
+
+    for (let i = 0; i < 4; i++)
+      slots.append(makeSlot(i, false));
+
     box.append(slots);
   }
 
   const m = document.createElement("div");
   m.className = "mult-row";
-  m.innerHTML = `<label>Elo Multiplier</label><input id="e_mult" placeholder="e.g. 2 (optional)" autocomplete="off">`;
+  m.innerHTML = `
+    <label>Elo Multiplier</label>
+    <input id="e_mult" placeholder="e.g. 2 (optional)" autocomplete="off">
+  `;
 
   m.querySelector("input").addEventListener("input", recalcElo);
   box.append(m);
@@ -222,7 +235,7 @@ function recalcElo() {
       perfV: $(`e${i}_perf`).value.trim(),
       impV: $(`e${i}_imp`).value.trim(),
       ptsV: $(`e${i}_pts`).value.trim(),
-      posV: $(`e${i}_pos`).value,
+      posV: $(`e${i}_pos`).value
     });
   }
 
@@ -240,7 +253,9 @@ function recalcElo() {
     problem = "One of the IDs doesn't match a player.";
   else if (new Set(filled.map(r => r.id)).size !== filled.length)
     problem = "Each player can only be used once.";
-  else if (filled.some(r => !/^\d{0,9}$/.test(r.perfV) || !/^\d{0,9}$/.test(r.impV)))
+  else if (filled.some(r =>
+    !/^\d{0,9}$/.test(r.perfV) ||
+    !/^\d{0,9}$/.test(r.impV)))
     problem = "Perfect and Imperfect Predictions must be plain numbers.";
   else if (filled.some(r => !/^\d{0,9}$/.test(r.ptsV)))
     problem = "Points must be a plain number (like 90).";
@@ -275,75 +290,149 @@ function recalcElo() {
     const imp = r.impV === "" ? 0 : parseInt(r.impV, 10);
     const pts = r.ptsV === "" ? 0 : parseInt(r.ptsV, 10);
 
-    // Each opponent is one matchup (position 1 is best, lower number = better).
-    // The base is split evenly between the opponents, then adjusted by that opponent's Elo gap.
-    let base = 0;    // what it would be with no gap adjustment
-    let total = 0;   // with the gap adjustment
-    for (const o of others) {
-      const won = r.pos < o.pos;
-      const share = (won ? POS_BASE[r.pos] : POS_LOSS[r.pos]) / others.length;
-      base += won ? share : -share;
-      total += gapElo(share, won, r.elo - o.elo);
-    }
-    const gapAdj = Math.round((total - base) * 10) / 10;
-    base = Math.round(base * 10) / 10;
+    const base = POS_BASE[r.pos];
 
-    // Starting boost applies ONLY when this player has played 0 games in this gamemode.
-    const gp = n0(viewOf(r.p).games_won) + n0(viewOf(r.p).games_lost);
-    const zeroUsed = gp === 0 ? ZERO_MULT[r.pos] : null;
+    /*
+      SOLOS FORMULA
 
-    if (zeroUsed !== null) {
+      1. Find the highest-rated opponent.
+      2. int_1 = highest opponent Elo - your Elo (absolute gap).
+      3. anchor = (highest opponent + your Elo + int_1) / 3.
+      4. Average the other opponents.
+      5. If your Elo is higher than ALL those opponents, subtract
+         their average. Otherwise, add their average.
+      6. Multiply by their average / 1000.
+
+      Example: remaining opponents 234 and 456:
+      average = (234 + 456) / 2 = 345
+      multiplier = 345 / 1000 = 0.345
+    */
+
+    const sortedOpponents = [...others].sort(
+      (a, b) => b.elo - a.elo
+    );
+
+    const highest = sortedOpponents[0]?.elo ?? r.elo;
+    const int_1 = Math.abs(highest - r.elo);
+    const anchor = (highest + r.elo + int_1) / 3;
+
+    const remaining = sortedOpponents.slice(1);
+
+    const remainingAverage = remaining.length
+      ? remaining.reduce((sum, o) => sum + o.elo, 0) / remaining.length
+      : 0;
+
+    const playerAboveRemaining =
+      remaining.length > 0 &&
+      remaining.every(o => r.elo > o.elo);
+
+    const opponentValue = playerAboveRemaining
+      ? anchor - remainingAverage
+      : anchor + remainingAverage;
+
+    const opponentMultiplier = opponentScaleOf(
+      remaining.map(o => o.elo)
+    );
+
+    const outcomeSign = r.pos === 1 ? 1 : -1;
+
+    const opponentAdjustment =
+      outcomeSign * opponentValue * opponentMultiplier;
+
+    let total = base + opponentAdjustment;
+
+    /*
+      Starter multiplier applies ONLY if games played is exactly 0.
+      Any previous game means no starter multiplier.
+    */
+    const stats = viewOf(r.p);
+    const gamesPlayed =
+      n0(stats.games_won) + n0(stats.games_lost);
+
+    const zeroUsed =
+      gamesPlayed === 0 ? ZERO_MULT[r.pos] : null;
+
+    if (zeroUsed !== null)
       total *= zeroUsed;
-    }
 
-    // Predictions: 2 perfect = x1.2, 2 imperfect = x1.2 (see predMultOf).
-    // Gaining Elo: perfect multiplies, imperfect divides.
-    // Losing Elo:  perfect divides,     imperfect multiplies.
+    /* Predictions */
     const perfM = predMultOf(perf);
     const impM = predMultOf(imp);
+
     const gaining = total > 0;
     const losing = total < 0;
 
-    if (gaining) total = total * perfM / impM;
-    else if (losing) total = total / perfM * impM;
+    if (gaining)
+      total = total * perfM / impM;
+    else if (losing)
+      total = total / perfM * impM;
 
-    // Game streak multiplier.
-    // 0 streak = x1, 1 streak = x2, 2 streak = x4, etc.
-    const streak = Math.max(0, n0(viewOf(r.p).game_streak));
-    const streakMult = streak > 0 ? streak * 2 : 1;
+    /* Game streak multiplier */
+    const streak = Math.max(
+      0,
+      n0(viewOf(r.p).game_streak)
+    );
 
-    // Points multiplier: 310 points = x1.310, 90 points = x1.090
-    const ptsMult = pointsMultOf(pts);
-
-    // Rank decay: higher rank = smaller gains (losses are unaffected).
-    const rankIdx = rankIndexOf(r.elo);
-    const rankMult = total > 0
-      ? Math.max(RANK_MIN_MULT, 1 - rankIdx * RANK_DECAY)
+    const streakMult = streak > 0
+      ? streak * 2
       : 1;
 
-    total *= streakMult * ptsMult * rankMult * mult;
+    /* Points multiplier */
+    const ptsMult = pointsMultOf(pts);
+
+    /* Rank decay */
+    const rankIdx = rankIndexOf(r.elo);
+
+    const rankMult = total > 0
+      ? Math.max(
+          RANK_MIN_MULT,
+          1 - rankIdx * RANK_DECAY
+        )
+      : 1;
+
+    total *=
+      streakMult *
+      ptsMult *
+      rankMult *
+      mult;
 
     let change = Math.round(total) || 0;
 
-    // Players cannot lose more Elo than they currently have.
-    if (change < 0) {
+    if (change < 0)
       change = -Math.min(-change, r.elo);
-    }
 
     r.change = change;
 
     $(`e${r.i}_calc`).textContent =
-      change > 0 ? "+" + change : change === 0 ? "+0" : String(change);
+      change > 0
+        ? "+" + change
+        : change === 0
+          ? "+0"
+          : String(change);
 
     $(`e${r.i}_why`).textContent =
-      `base ${sgn(base)} · Elo gap ${sgn(gapAdj)}` +
-      (perf > 0 && (gaining || losing) ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)` : "") +
-      (imp > 0 && (gaining || losing) ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)` : "") +
-      (rankMult !== 1 ? ` · ×${rankMult.toFixed(2)} (rank)` : "") +
-      (zeroUsed !== null ? ` · ×${zeroUsed} (first game)` : "") +
-      (streakMult !== 1 ? ` · ×${streakMult} (game streak)` : "") +
-      (pts > 0 ? ` · ×${ptsMult.toFixed(3)} (points)` : "") +
-      (mult !== 1 ? ` · ×${mult} (manual)` : "");
+      `base ${sgn(base)} · opponent formula ${sgn(Math.round(opponentAdjustment))} (×${opponentMultiplier.toFixed(3)})` +
+      (perf > 0 && (gaining || losing)
+        ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)`
+        : "") +
+      (imp > 0 && (gaining || losing)
+        ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)`
+        : "") +
+      (rankMult !== 1
+        ? ` · ×${rankMult.toFixed(2)} (rank)`
+        : "") +
+      (zeroUsed !== null
+        ? ` · ×${zeroUsed} (0 games)`
+        : "") +
+      (streakMult !== 1
+        ? ` · ×${streakMult} (game streak)`
+        : "") +
+      (pts > 0
+        ? ` · ×${ptsMult.toFixed(3)} (points)`
+        : "") +
+      (mult !== 1
+        ? ` · ×${mult} (manual)`
+        : "");
   }
 
   eloResult = filled.map(r => ({
@@ -352,7 +441,7 @@ function recalcElo() {
     perfect: r.perfV === "" ? 0 : parseInt(r.perfV, 10),
     imperfect: r.impV === "" ? 0 : parseInt(r.impV, 10),
     points: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10),
-    change: r.change,
+    change: r.change
   }));
 
   $("eloMsg").textContent =
@@ -361,9 +450,7 @@ function recalcElo() {
   $("eloSave").disabled = false;
 }
 
-/* ---------- Duos calculation (2 teams of 2) ---------- */
-// Team 0 (slots 0,1) = Position 1 = won.  Team 1 (slots 2,3) = Position 2 = lost.
-// Your result depends on YOUR team's average Elo vs the OTHER team's average Elo.
+/* ---------- Duos calculation ---------- */
 function recalcDuo() {
   const rows = [];
 
@@ -374,6 +461,7 @@ function recalcDuo() {
     renderSlotHead(i, id, p);
 
     const team = i < 2 ? 0 : 1;
+
     rows.push({
       i,
       team,
@@ -382,7 +470,7 @@ function recalcDuo() {
       p,
       perfV: $(`e${i}_perf`).value.trim(),
       impV: $(`e${i}_imp`).value.trim(),
-      ptsV: $(`t${team}_pts`).value.trim(),   // shared by both players of the team
+      ptsV: $(`t${team}_pts`).value.trim()
     });
   }
 
@@ -399,7 +487,9 @@ function recalcDuo() {
     problem = "One of the IDs doesn't match a player.";
   else if (new Set(rows.map(r => r.id)).size !== rows.length)
     problem = "Each player can only be used once.";
-  else if (rows.some(r => !/^\d{0,9}$/.test(r.perfV) || !/^\d{0,9}$/.test(r.impV)))
+  else if (rows.some(r =>
+    !/^\d{0,9}$/.test(r.perfV) ||
+    !/^\d{0,9}$/.test(r.impV)))
     problem = "Perfect and Imperfect Predictions must be plain numbers.";
   else if (rows.some(r => !/^\d{0,9}$/.test(r.ptsV)))
     problem = "Points must be a plain number (like 90).";
@@ -418,18 +508,20 @@ function recalcDuo() {
     return;
   }
 
-  for (const r of rows) r.elo = Math.max(netOf(r.p), 0);
+  for (const r of rows)
+    r.elo = Math.max(netOf(r.p), 0);
 
   const avg = (t) => {
     const m = rows.filter(r => r.team === t);
     return m.reduce((s, r) => s + r.elo, 0) / m.length;
   };
+
   const teamAvg = [avg(0), avg(1)];
 
   for (const r of rows) {
     const won = r.team === 0;
-    const A = teamAvg[r.team];        // my team
-    const B = teamAvg[1 - r.team];    // their team
+    const A = teamAvg[r.team];
+    const B = teamAvg[1 - r.team];
 
     const perf = r.perfV === "" ? 0 : parseInt(r.perfV, 10);
     const imp = r.impV === "" ? 0 : parseInt(r.impV, 10);
@@ -437,61 +529,146 @@ function recalcDuo() {
 
     const base = won ? DUO_BASE_WIN : -DUO_BASE_LOSS;
 
-    // Same logic as Solos, but on TEAM averages. Both teammates get the same gap adjustment.
-    let total = gapElo(Math.abs(base), won, A - B);
-    const gapAdj = Math.round((total - base) * 10) / 10;
+    /*
+      DUOS FORMULA
 
-    // Starting boost applies ONLY when this player has played 0 games in this gamemode.
-    const gp = n0(viewOf(r.p).games_won) + n0(viewOf(r.p).games_lost);
-    const zeroUsed = gp === 0 ? ZERO_MULT[r.pos] : null;
-    if (zeroUsed !== null) total *= zeroUsed;
+      1. Get the two opposing players' Elo ratings.
+      2. Start with the higher opponent Elo.
+      3. If your Elo is higher than the lower opponent, subtract it.
+         Otherwise, add it.
+      4. Divide that result by 2.
+      5. Multiply by the average of the two opponent Elos / 1000.
+    */
 
+    const opposingPlayers = rows.filter(
+      o => o.team !== r.team
+    );
+
+    const opposingRatings = opposingPlayers
+      .map(o => o.elo)
+      .sort((a, b) => b - a);
+
+    const highOpponent = opposingRatings[0] ?? 0;
+    const lowOpponent = opposingRatings[1] ?? 0;
+
+    const duoValue =
+      (highOpponent + (r.elo > lowOpponent
+        ? -lowOpponent
+        : lowOpponent)) / 2;
+
+    const opponentMultiplier =
+      opponentScaleOf(opposingRatings);
+
+    const opponentAdjustment =
+      (won ? 1 : -1) *
+      duoValue *
+      opponentMultiplier;
+
+    let total = base + opponentAdjustment;
+
+    /* Winners cannot lose Elo; losers cannot gain Elo. */
+    total = won
+      ? Math.max(total, 0)
+      : Math.min(total, 0);
+
+    /* Starter multiplier only when games played is exactly 0. */
+    const stats = viewOf(r.p);
+    const gamesPlayed =
+      n0(stats.games_won) + n0(stats.games_lost);
+
+    const zeroUsed =
+      gamesPlayed === 0 ? ZERO_MULT[r.pos] : null;
+
+    if (zeroUsed !== null)
+      total *= zeroUsed;
+
+    /* Predictions */
     const perfM = predMultOf(perf);
     const impM = predMultOf(imp);
+
     const gaining = total > 0;
     const losing = total < 0;
 
-    if (gaining) total = total * perfM / impM;
-    else if (losing) total = total / perfM * impM;
+    if (gaining)
+      total = total * perfM / impM;
+    else if (losing)
+      total = total / perfM * impM;
 
-    const streak = Math.max(0, n0(viewOf(r.p).game_streak));
-    const streakMult = streak > 0 ? streak * 2 : 1;
+    /* Game streak multiplier */
+    const streak = Math.max(
+      0,
+      n0(viewOf(r.p).game_streak)
+    );
 
-    const ptsMult = pointsMultOf(pts);
-
-    const rankIdx = rankIndexOf(r.elo);
-    const rankMult = total > 0
-      ? Math.max(RANK_MIN_MULT, 1 - rankIdx * RANK_DECAY)
+    const streakMult = streak > 0
+      ? streak * 2
       : 1;
 
-    total *= streakMult * ptsMult * rankMult * mult;
+    /* Points multiplier */
+    const ptsMult = pointsMultOf(pts);
+
+    /* Rank decay */
+    const rankIdx = rankIndexOf(r.elo);
+
+    const rankMult = total > 0
+      ? Math.max(
+          RANK_MIN_MULT,
+          1 - rankIdx * RANK_DECAY
+        )
+      : 1;
+
+    total *=
+      streakMult *
+      ptsMult *
+      rankMult *
+      mult;
 
     let change = Math.round(total) || 0;
-    if (change < 0) change = -Math.min(-change, r.elo);
+
+    if (change < 0)
+      change = -Math.min(-change, r.elo);
 
     r.change = change;
 
     $(`e${r.i}_calc`).textContent =
-      change > 0 ? "+" + change : change === 0 ? "+0" : String(change);
+      change > 0
+        ? "+" + change
+        : change === 0
+          ? "+0"
+          : String(change);
 
     $(`e${r.i}_why`).textContent =
-      `team ${Math.round(A)} vs ${Math.round(B)} · base ${sgn(base)} · Elo gap ${sgn(gapAdj)}` +
-      (perf > 0 && (gaining || losing) ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)` : "") +
-      (imp > 0 && (gaining || losing) ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)` : "") +
-      (rankMult !== 1 ? ` · ×${rankMult.toFixed(2)} (rank)` : "") +
-      (zeroUsed !== null ? ` · ×${zeroUsed} (first game)` : "") +
-      (streakMult !== 1 ? ` · ×${streakMult} (game streak)` : "") +
-      (pts > 0 ? ` · ×${ptsMult.toFixed(3)} (points)` : "") +
-      (mult !== 1 ? ` · ×${mult} (manual)` : "");
+      `team ${Math.round(A)} vs ${Math.round(B)} · base ${sgn(base)} · opponent formula ${sgn(Math.round(opponentAdjustment))} (×${opponentMultiplier.toFixed(3)})` +
+      (perf > 0 && (gaining || losing)
+        ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)`
+        : "") +
+      (imp > 0 && (gaining || losing)
+        ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)`
+        : "") +
+      (rankMult !== 1
+        ? ` · ×${rankMult.toFixed(2)} (rank)`
+        : "") +
+      (zeroUsed !== null
+        ? ` · ×${zeroUsed} (0 games)`
+        : "") +
+      (streakMult !== 1
+        ? ` · ×${streakMult} (game streak)`
+        : "") +
+      (pts > 0
+        ? ` · ×${ptsMult.toFixed(3)} (points)`
+        : "") +
+      (mult !== 1
+        ? ` · ×${mult} (manual)`
+        : "");
   }
 
   eloResult = rows.map(r => ({
     id: r.id,
-    position: r.pos,                                   // 1 = won, 2 = lost
+    position: r.pos,
     perfect: r.perfV === "" ? 0 : parseInt(r.perfV, 10),
     imperfect: r.impV === "" ? 0 : parseInt(r.impV, 10),
-    points: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10),  // same amount for both teammates
-    change: r.change,
+    points: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10),
+    change: r.change
   }));
 
   $("eloMsg").textContent =
@@ -506,11 +683,15 @@ $("eloSave").onclick = async () => {
 
   $("eloSave").disabled = true;
 
-  // Solos use the original function, Duos use the new one (see the SQL file)
-  const { error } = await db.rpc(eloMode === "duo" ? "apply_elo_game_duo" : "apply_elo_game", {
-    p_password: adminPassword,
-    p_data: eloResult
-  });
+  const { error } = await db.rpc(
+    eloMode === "duo"
+      ? "apply_elo_game_duo"
+      : "apply_elo_game",
+    {
+      p_password: adminPassword,
+      p_data: eloResult
+    }
+  );
 
   if (error) {
     $("eloError").textContent = "Save failed: " + error.message;
