@@ -11,10 +11,31 @@ const DUO_BASE_LOSS = 20;
    Imperfect: gaining Elo => divided,     losing Elo => multiplied */
 const predMultOf = (n) => (10 + n) / 10;
 
-/* Placement vs Elo ("upsets") */
-const UPSET_WIN_RATE = 0.10;  // beating a higher-Elo player: +10% of the Elo gap, per player
-const UPSET_LOSS_RATE = 0.15; // losing to a lower-Elo player: -15% of the Elo gap, per player
-const UPSET_CAP = 150;        // max Elo swing from any single opponent
+/* Solos: base Elo LOST when you finish behind an opponent (same numbers as the win base by default) */
+const POS_LOSS = { ...POS_BASE };
+
+/* ---------- Elo gap factor (replaces the old "others" + "upset" system) ----------
+   gap    = YOUR Elo - OPPONENT Elo   (Duos: YOUR TEAM average - OPPONENT TEAM average)
+   x      = |gap| / ELO_GAP_SCALE
+   factor = 1 + (ELO_FACTOR_MAX - 1) * tanh(x^2 / 4)
+   -> 1.00 at equal Elo, ~1.03 at 100 gap, ~1.5 at 400, ~2.8 at 1000, never above ELO_FACTOR_MAX.
+   You have MORE Elo:  win = reward / factor,  loss = penalty x factor
+   You have LESS Elo:  win = reward x factor,  loss = penalty / factor */
+const ELO_GAP_SCALE = 400;
+const ELO_FACTOR_MAX = 3;
+
+const gapFactor = (gap) => {
+  const x = Math.abs(gap) / ELO_GAP_SCALE;
+  return 1 + (ELO_FACTOR_MAX - 1) * Math.tanh(x * x / 4);
+};
+
+// Signed Elo for one matchup. base is a positive number, gap = my Elo - their Elo.
+function gapElo(base, won, gap) {
+  const f = gapFactor(gap);
+  const stronger = gap > 0;
+  if (won) return stronger ? base / f : base * f;
+  return -(stronger ? base * f : base / f);
+}
 
 /* Rank decay: higher rank = smaller gains (index 0 = Bronze I ... 29 = top rank) */
 const RANK_DECAY = 0.025;     // each rank removes 2.5% of gains
@@ -249,38 +270,27 @@ function recalcElo() {
 
   for (const r of filled) {
     const others = filled.filter(o => o !== r);
-    const higher = others.filter(o => o.elo > r.elo);
-    const lower = others.filter(o => !(o.elo > r.elo));
-
-    const sum = (a) => a.reduce((t, o) => t + o.elo, 0);
-
-    const adj = higher.length
-      ? (Math.ceil((sum(higher) - sum(lower)) / (2 * higher.length)) || 0)
-      : 0;
 
     const perf = r.perfV === "" ? 0 : parseInt(r.perfV, 10);
     const imp = r.impV === "" ? 0 : parseInt(r.impV, 10);
     const pts = r.ptsV === "" ? 0 : parseInt(r.ptsV, 10);
 
-    const base = POS_BASE[r.pos];
-
-    // Placement vs Elo. Position 1 is best (lower number = better).
-    let upset = 0;
+    // Each opponent is one matchup (position 1 is best, lower number = better).
+    // The base is split evenly between the opponents, then adjusted by that opponent's Elo gap.
+    let base = 0;    // what it would be with no gap adjustment
+    let total = 0;   // with the gap adjustment
     for (const o of others) {
-      const gap = Math.abs(o.elo - r.elo);
-      const beat = r.pos < o.pos;
-      if (beat && o.elo > r.elo) {
-        upset += Math.min(gap * UPSET_WIN_RATE, UPSET_CAP);   // beat a higher-Elo player
-      } else if (!beat && o.elo < r.elo) {
-        upset -= Math.min(gap * UPSET_LOSS_RATE, UPSET_CAP);  // lost to a lower-Elo player
-      }
+      const won = r.pos < o.pos;
+      const share = (won ? POS_BASE[r.pos] : POS_LOSS[r.pos]) / others.length;
+      base += won ? share : -share;
+      total += gapElo(share, won, r.elo - o.elo);
     }
-    upset = Math.round(upset);
+    const gapAdj = Math.round((total - base) * 10) / 10;
+    base = Math.round(base * 10) / 10;
 
-    let total = base + adj + upset;
-
-    // Placement multiplier applies ONLY when current Elo is exactly 0.
-    const zeroUsed = r.elo === 0 ? ZERO_MULT[r.pos] : null;
+    // Starting boost applies ONLY when this player has played 0 games in this gamemode.
+    const gp = n0(viewOf(r.p).games_won) + n0(viewOf(r.p).games_lost);
+    const zeroUsed = gp === 0 ? ZERO_MULT[r.pos] : null;
 
     if (zeroUsed !== null) {
       total *= zeroUsed;
@@ -326,11 +336,11 @@ function recalcElo() {
       change > 0 ? "+" + change : change === 0 ? "+0" : String(change);
 
     $(`e${r.i}_why`).textContent =
-      `base ${sgn(base)} · others ${sgn(adj)} · upset ${sgn(upset)}` +
+      `base ${sgn(base)} · Elo gap ${sgn(gapAdj)}` +
       (perf > 0 && (gaining || losing) ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)` : "") +
       (imp > 0 && (gaining || losing) ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)` : "") +
       (rankMult !== 1 ? ` · ×${rankMult.toFixed(2)} (rank)` : "") +
-      (zeroUsed !== null ? ` · ×${zeroUsed} (0 Elo)` : "") +
+      (zeroUsed !== null ? ` · ×${zeroUsed} (first game)` : "") +
       (streakMult !== 1 ? ` · ×${streakMult} (game streak)` : "") +
       (pts > 0 ? ` · ×${ptsMult.toFixed(3)} (points)` : "") +
       (mult !== 1 ? ` · ×${mult} (manual)` : "");
@@ -420,7 +430,6 @@ function recalcDuo() {
     const won = r.team === 0;
     const A = teamAvg[r.team];        // my team
     const B = teamAvg[1 - r.team];    // their team
-    const gap = Math.abs(B - A);
 
     const perf = r.perfV === "" ? 0 : parseInt(r.perfV, 10);
     const imp = r.impV === "" ? 0 : parseInt(r.impV, 10);
@@ -428,22 +437,13 @@ function recalcDuo() {
 
     const base = won ? DUO_BASE_WIN : -DUO_BASE_LOSS;
 
-    // Opponents stronger than us: winning pays more / losing hurts less. Weaker: the other way round.
-    const adj = Math.ceil((B - A) / 2) || 0;
+    // Same logic as Solos, but on TEAM averages. Both teammates get the same gap adjustment.
+    let total = gapElo(Math.abs(base), won, A - B);
+    const gapAdj = Math.round((total - base) * 10) / 10;
 
-    // Upsets (same rates as Solos, using the team averages)
-    let upset = 0;
-    if (won && B > A) upset += Math.min(gap * UPSET_WIN_RATE, UPSET_CAP);
-    if (!won && B < A) upset -= Math.min(gap * UPSET_LOSS_RATE, UPSET_CAP);
-    upset = Math.round(upset);
-
-    let total = base + adj + upset;
-
-    // The winners never lose Elo and the losers never gain Elo
-    total = won ? Math.max(total, 0) : Math.min(total, 0);
-
-    // Placement multiplier applies ONLY when this player's own Elo is exactly 0.
-    const zeroUsed = r.elo === 0 ? ZERO_MULT[r.pos] : null;
+    // Starting boost applies ONLY when this player has played 0 games in this gamemode.
+    const gp = n0(viewOf(r.p).games_won) + n0(viewOf(r.p).games_lost);
+    const zeroUsed = gp === 0 ? ZERO_MULT[r.pos] : null;
     if (zeroUsed !== null) total *= zeroUsed;
 
     const perfM = predMultOf(perf);
@@ -475,11 +475,11 @@ function recalcDuo() {
       change > 0 ? "+" + change : change === 0 ? "+0" : String(change);
 
     $(`e${r.i}_why`).textContent =
-      `team ${Math.round(A)} vs ${Math.round(B)} · base ${sgn(base)} · others ${sgn(adj)} · upset ${sgn(upset)}` +
+      `team ${Math.round(A)} vs ${Math.round(B)} · base ${sgn(base)} · Elo gap ${sgn(gapAdj)}` +
       (perf > 0 && (gaining || losing) ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)` : "") +
       (imp > 0 && (gaining || losing) ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)` : "") +
       (rankMult !== 1 ? ` · ×${rankMult.toFixed(2)} (rank)` : "") +
-      (zeroUsed !== null ? ` · ×${zeroUsed} (0 Elo)` : "") +
+      (zeroUsed !== null ? ` · ×${zeroUsed} (first game)` : "") +
       (streakMult !== 1 ? ` · ×${streakMult} (game streak)` : "") +
       (pts > 0 ? ` · ×${ptsMult.toFixed(3)} (points)` : "") +
       (mult !== 1 ? ` · ×${mult} (manual)` : "");
