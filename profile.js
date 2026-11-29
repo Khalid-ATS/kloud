@@ -18,16 +18,16 @@ function makeAvatar(p) {
   return av;
 }
 
-function makeHead(p, popup) {
+function makeHead(p, mode) {
   const head = document.createElement("div"); head.className = "p-head";
   const info = document.createElement("div"); info.className = "p-info";
 
   const nm = document.createElement("div"); nm.className = "name"; nm.textContent = p.display_name;
-  if (popup) {
+  if (mode) {
     const row = document.createElement("div");
     row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;";
     const ranks = document.createElement("div"); ranks.className = "chips"; ranks.style.marginTop = "0";
-    ranks.innerHTML = rankChipHtml(forMode(p, "solo"), "solo") + rankChipHtml(forMode(p, "duo"), "duo");
+    ranks.innerHTML = rankChipHtml(forMode(p, mode), mode);
     row.append(nm, ranks);
     info.append(row);
   } else {
@@ -87,7 +87,7 @@ function drawProfile() {
   hideTip();
   body.innerHTML = "";
 
-  const head = makeHead(p, true); head.classList.add("big");
+  const head = makeHead(p, profileMode); head.classList.add("big");
   body.append(head);
 
   // About Me
