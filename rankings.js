@@ -1,6 +1,6 @@
 let tierFilter = "all";
 
-const COLORS = { elo: "#e0a43a", games: "#e0a43a", win: "#4aa3ff", streak: "#8f7bff" };
+const COLORS = { elo: "#e0a43a", games: "#e0a43a", win: "#4aa3ff", acc: "#4aa3ff", streak: "#8f7bff" };
 
 function setView(v) {
   $("profiles").classList.toggle("hidden", v !== "profiles");
@@ -19,29 +19,26 @@ const gamesOf = (v) => n0(v.games_won) + n0(v.games_lost);
 const idTag = (p) => "#" + (/^\d+$/.test(p.id) ? p.id.padStart(4, "0") : p.id);
 const clampPct = (x) => Math.max(0, Math.min(100, x));
 
-function barCell(text, pct, color, numberAfter) {
+function barCell(text, pct, color) {
   const cell = document.createElement("div");
   cell.className = "bcell";
+  cell.style.cssText = "flex-direction:column;align-items:stretch;justify-content:center;gap:7px;";
 
   const value = document.createElement("span");
   value.className = "bval";
+  value.style.minWidth = "0";
   value.textContent = text;
-
-  if (!color) {
-    cell.appendChild(value);
-    return cell;
-  }
 
   const track = document.createElement("div");
   track.className = "bar";
+  track.style.cssText = "flex:none;width:100%;min-width:0;";
 
   const fill = document.createElement("i");
   fill.style.width = clampPct(pct) + "%";
   fill.style.background = color;
   track.appendChild(fill);
 
-  if (numberAfter) cell.append(track, value);
-  else cell.append(value, track);
+  cell.append(value, track);
   return cell;
 }
 
@@ -80,8 +77,8 @@ function buildRow(x, maxElo, maxGames, maxStreak) {
     barCell(fmt(x.elo), x.elo / maxElo * 100, COLORS.elo),
     barCell(gp, gp / maxGames * 100, COLORS.games),
     barCell(round1(winRate) + "%", winRate, COLORS.win),
-    barCell(round1(acc) + "%"),
-    barCell(streak, streak / maxStreak * 100, COLORS.streak, true)
+    barCell(round1(acc) + "%", acc, COLORS.acc),
+    barCell(streak, streak / maxStreak * 100, COLORS.streak)
   );
   return row;
 }
