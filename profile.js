@@ -18,22 +18,30 @@ function makeAvatar(p) {
   return av;
 }
 
-// Pfp on the left, then display name, username and badge chips (Elo rank first)
-// mode given (profile popup): one rank chip for that gamemode. No mode (cards): Solos and Duos chips.
-function makeHead(p, mode) {
+function makeHead(p, popup) {
   const head = document.createElement("div"); head.className = "p-head";
   const info = document.createElement("div"); info.className = "p-info";
 
   const nm = document.createElement("div"); nm.className = "name"; nm.textContent = p.display_name;
+  if (popup) {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;";
+    const ranks = document.createElement("div"); ranks.className = "chips"; ranks.style.marginTop = "0";
+    ranks.innerHTML = rankChipHtml(forMode(p, "solo"), "solo") + rankChipHtml(forMode(p, "duo"), "duo");
+    row.append(nm, ranks);
+    info.append(row);
+  } else {
+    info.append(nm);
+  }
   const us = document.createElement("div"); us.className = "user"; us.textContent = tagFor(p);
-  info.append(nm, us);
+  info.append(us);
 
-  const chips = document.createElement("div"); chips.className = "chips";
-  const rankChips = mode
-    ? rankChipHtml(forMode(p, mode), mode)
-    : rankChipHtml(forMode(p, "solo"), "solo") + rankChipHtml(forMode(p, "duo"), "duo");
-  chips.innerHTML = rankChips + sortBadges(p.badges).map(chipHtml).join("");
-  info.append(chips);
+  const badges = sortBadges(p.badges).map(chipHtml).join("");
+  if (badges) {
+    const chips = document.createElement("div"); chips.className = "chips";
+    chips.innerHTML = badges;
+    info.append(chips);
+  }
 
   head.append(makeAvatar(p), info);
   return head;
@@ -79,7 +87,7 @@ function drawProfile() {
   hideTip();
   body.innerHTML = "";
 
-  const head = makeHead(p, profileMode); head.classList.add("big");
+  const head = makeHead(p, true); head.classList.add("big");
   body.append(head);
 
   // About Me
