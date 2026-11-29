@@ -18,15 +18,16 @@ $("tierSel").onchange = () => { tierFilter = $("tierSel").value; renderRankings(
 const eloOf = (p) => Math.max(n0(p.gross_elo_earned) - n0(p.gross_elo_lost), 0);   // never below 0
 const idTag = (p) => "#" + (/^\d+$/.test(p.id) ? p.id.padStart(4, "0") : p.id);
 
-// A value with a bar next to it
-function barCell(text, pct, color) {
+// A value with a bar next to it. If numberAfter is true the number goes after the bar.
+function barCell(text, pct, color, numberAfter) {
   const c = document.createElement("div"); c.className = "bcell";
   const v = document.createElement("span"); v.className = "bval"; v.textContent = text;
   const bar = document.createElement("div"); bar.className = "bar";
   const fill = document.createElement("i");
   fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
   fill.style.background = color;
-  bar.append(fill); c.append(v, bar);
+  bar.append(fill);
+  if (numberAfter) c.append(bar, v); else c.append(v, bar);
   return c;
 }
 
@@ -44,8 +45,11 @@ function renderRankings() {
   pool.forEach((x, i) => { x.pos = i + 1; });
 
   const maxElo = Math.max(1, ...pool.map(x => x.elo));
-  const maxGames = Math.max(1, ...pool.map(x => n0(x.v.games_won) + n0(x.v.games_lost)));
-  const maxStreak = Math.max(1, ...pool.map(x => n0(x.v.game_streak)));
+  // Games and streak bars are measured against the highest value among ALL players in this gamemode
+  // (not just the filtered tier), so a bar never changes size when you change the filter.
+  const everyone = players.map(p => forMode(p, gameMode));
+  const maxGames = Math.max(1, ...everyone.map(v => n0(v.games_won) + n0(v.games_lost)));
+  const maxStreak = Math.max(1, ...everyone.map(v => n0(v.game_streak)));
 
   // Search only hides rows, it doesn't change anyone's position
   const shown = q ? pool.filter(x =>
@@ -90,11 +94,11 @@ function renderRankings() {
 
     row.append(
       pos, idc, pl,
-      barCell(fmt(x.elo), x.elo / maxElo * 100, "#e0a43a"),
-      barCell(gp, gp / maxGames * 100, "#4aa3ff"),
-      barCell(round1(winRate) + "%", winRate, "#4cd06a"),
-      barCell(round1(acc) + "%", acc, "#ec6a8a"),
-      barCell(streak, streak / maxStreak * 100, "#8f7bff")
+      barCell(fmt(x.elo), x.elo / maxElo * 100, "#e0a43a"),                   // Elo: unchanged
+      barCell(gp, gp / maxGames * 100, "#e0a43a"),                            // Games: yellow, full = most games played
+      barCell(round1(winRate) + "%", winRate, "#4aa3ff"),                     // Win rate: one blue bar out of 100%
+      barCell(round1(acc) + "%", acc, "#4aa3ff"),                             // Prediction accuracy: one bar out of 100%
+      barCell(streak, streak / maxStreak * 100, "#8f7bff", true)              // Streak: bar, then the number after it
     );
     box.append(row);
   }
