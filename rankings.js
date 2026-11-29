@@ -1,6 +1,6 @@
 let tierFilter = "all";
 
-const COLORS = { elo: "#e0a43a", games: "#e0a43a", win: "#4aa3ff", acc: "#4aa3ff", streak: "#8f7bff" };
+const COLORS = { elo: "#2dd4bf", games: "#e0a43a", win: "#2f9e55", acc: "#4aa3ff", streak: "#8f7bff" };
 
 function setView(v) {
   $("profiles").classList.toggle("hidden", v !== "profiles");
@@ -17,6 +17,14 @@ $("tierSel").onchange = () => { tierFilter = $("tierSel").value; renderRankings(
 const eloOf = (p) => Math.max(n0(p.gross_elo_earned) - n0(p.gross_elo_lost), 0);
 const gamesOf = (v) => n0(v.games_won) + n0(v.games_lost);
 const idTag = (p) => "#" + (/^\d+$/.test(p.id) ? p.id.padStart(4, "0") : p.id);
+const milestoneOf = (elo) => {
+  if (elo < 100) return 100;
+  if (elo < 500) return 500;
+  if (elo < 1000) return 1000;
+  const step = Math.pow(10, Math.floor(Math.log10(elo)));
+  return (Math.floor(elo / step) + 1) * step;
+};
+const eloText = (elo) => `${fmt(elo)} (${fmt(milestoneOf(elo) - elo)} more to ${fmt(milestoneOf(elo))})`;
 const clampPct = (x) => Math.max(0, Math.min(100, x));
 
 function barCell(text, pct, color) {
@@ -26,7 +34,7 @@ function barCell(text, pct, color) {
 
   const value = document.createElement("span");
   value.className = "bval";
-  value.style.minWidth = "0";
+  value.style.cssText = "min-width:0;line-height:1.25;";
   value.textContent = text;
 
   const track = document.createElement("div");
@@ -74,8 +82,8 @@ function buildRow(x, maxElo, maxGames, maxStreak) {
 
   row.append(
     pos, idc, pl,
-    barCell(fmt(x.elo), x.elo / maxElo * 100, COLORS.elo),
-    barCell(gp, gp / maxGames * 100, COLORS.games),
+    barCell(eloText(x.elo), x.elo / maxElo * 100, COLORS.elo),
+    barCell(`${gp} out of ${maxGames}`, gp / maxGames * 100, COLORS.games),
     barCell(round1(winRate) + "%", winRate, COLORS.win),
     barCell(round1(acc) + "%", acc, COLORS.acc),
     barCell(streak, streak / maxStreak * 100, COLORS.streak)
