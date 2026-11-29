@@ -1,6 +1,6 @@
 let tierFilter = "all";
 
-const COLORS = { elo: "#e0a43a", games: "#e0a43a", win: "#4aa3ff", acc: "#4aa3ff", streak: "#8f7bff" };
+const COLORS = { elo: "#e0a43a", games: "#e0a43a", win: "#4aa3ff", streak: "#8f7bff" };
 
 function setView(v) {
   $("profiles").classList.toggle("hidden", v !== "profiles");
@@ -26,6 +26,11 @@ function barCell(text, pct, color, numberAfter) {
   const value = document.createElement("span");
   value.className = "bval";
   value.textContent = text;
+
+  if (!color) {
+    cell.appendChild(value);
+    return cell;
+  }
 
   const track = document.createElement("div");
   track.className = "bar";
@@ -75,7 +80,7 @@ function buildRow(x, maxElo, maxGames, maxStreak) {
     barCell(fmt(x.elo), x.elo / maxElo * 100, COLORS.elo),
     barCell(gp, gp / maxGames * 100, COLORS.games),
     barCell(round1(winRate) + "%", winRate, COLORS.win),
-    barCell(round1(acc) + "%", acc, COLORS.acc),
+    barCell(round1(acc) + "%"),
     barCell(streak, streak / maxStreak * 100, COLORS.streak, true)
   );
   return row;
