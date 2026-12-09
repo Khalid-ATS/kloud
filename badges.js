@@ -1,8 +1,7 @@
 /* ---------- Badges you assign by hand ---------- */
 // To change what the info box says, edit the "desc" text here.
 const BADGES = [
-  { key: "crown", name: "Founder", desc: "Cloud Creator" },
-  { key: "heart", name: "Co Founder", desc: "Cloud Co Creator" },
+  { key: "heart", name: "Moderator", desc: "Supervises games and tournaments" },
   { key: "star", name: "Grandmaster", desc: "Awarded to any Cloud Prodigy" },
   { key: "fire", name: "Streak Master", desc: "Very High Streak" },
   { key: "veteran", name: "Veteran", desc: "Loyal Cloud Player" },
@@ -15,9 +14,6 @@ const BADGE_BY_KEY = Object.fromEntries(BADGES.map(b => [b.key, b]));
 const SPRITE = `
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
-    <linearGradient id="gCrown" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff6b0"/><stop offset=".5" stop-color="#ffd84a"/><stop offset="1" stop-color="#e3a400"/>
-    </linearGradient>
     <linearGradient id="gHeart" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ff7a7a"/><stop offset=".55" stop-color="#e5162f"/><stop offset="1" stop-color="#a80019"/>
     </linearGradient>
@@ -53,14 +49,6 @@ const SPRITE = `
       <stop offset="0" stop-color="#4a4a55"/><stop offset=".55" stop-color="#1a1a20"/><stop offset="1" stop-color="#000000"/>
     </linearGradient>
   </defs>
-
-  <symbol id="b-crown" viewBox="0 0 24 24">
-    <path d="M2.5 8.2l4.6 4.1L12 4.8l4.9 7.5 4.6-4.1-1.9 11.2H4.4L2.5 8.2z" fill="url(#gCrown)" stroke="#b57d00" stroke-width="1" stroke-linejoin="round"/>
-    <circle cx="2.8" cy="7.4" r="1.6" fill="url(#gCrown)" stroke="#b57d00" stroke-width=".8"/>
-    <circle cx="12" cy="3.9" r="1.7" fill="url(#gCrown)" stroke="#b57d00" stroke-width=".8"/>
-    <circle cx="21.2" cy="7.4" r="1.6" fill="url(#gCrown)" stroke="#b57d00" stroke-width=".8"/>
-    <rect x="5" y="16.4" width="14" height="1.6" rx=".8" fill="#fff" opacity=".35"/>
-  </symbol>
 
   <symbol id="b-heart" viewBox="0 0 24 24">
     <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="url(#gHeart)" stroke="#8c0015" stroke-width=".8" stroke-linejoin="round"/>
