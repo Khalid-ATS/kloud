@@ -701,4 +701,5 @@ $("eloSave").onclick = async () => {
 
   $("eloModal").classList.add("hidden");
   await loadPlayers();
+  await logHistory(eloResult.map(r => r.id), [eloMode], "game");
 };
