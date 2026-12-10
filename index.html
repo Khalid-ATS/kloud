@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cloud Players</title>
   <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="linechart.css?v=1">
 </head>
 <body>
   <nav class="topbar">
@@ -21,6 +22,7 @@
     <div class="nav-tabs">
       <button class="nav-tab on" data-view="profiles">Player Profiles</button>
       <button class="nav-tab" data-view="rankings">Player Rankings</button>
+      <button class="nav-tab" data-view="chart">Player Line Chart</button>
     </div>
     <input id="search" type="text" placeholder="Search by name, username or ID...">
     <button id="updateBtn" class="btn">Admin Panel</button>
@@ -59,6 +61,51 @@
       </div>
       <div id="boardRows"></div>
     </div>
+  </section>
+
+  <!-- Player Line Chart -->
+  <section id="chart" class="page hidden">
+    <div class="lc-head">
+      <button id="lcName" class="lc-name" type="button" disabled>Display Name</button>
+      <div id="lcSub" class="lc-sub">Player Profile</div>
+    </div>
+
+    <div class="lc-grid">
+      <div class="lc-card lc-left">
+        <div id="lcSeg" class="seg"></div>
+        <div id="lcPfp" class="lc-pfp">?</div>
+        <div id="lcStats" class="lc-stats"></div>
+      </div>
+
+      <div class="lc-card lc-chartcard">
+        <div class="lc-chartwrap">
+          <canvas id="lcMain"></canvas>
+          <div id="lcTip" class="lc-tip"></div>
+        </div>
+        <canvas id="lcNav"></canvas>
+        <div class="lc-legend">
+          <span><i style="background:#38b6ff"></i>Elo</span>
+          <span><i style="background:#2fb34e"></i>Games Won</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="lc-info">
+      <div class="lc-card lc-infocard">
+        <div><small>Last Game Played</small><b id="lcLast">—</b></div>
+        <div><small>Games Played</small><b id="lcPlayed">—</b></div>
+      </div>
+      <div class="lc-card lc-infocard">
+        <div><small>Peak Elo</small><b id="lcPeak">—</b></div>
+        <div><small>Average Elo Change Per Game</small><b id="lcAvg">—</b></div>
+      </div>
+    </div>
+
+    <h3 class="lc-h">Badges</h3>
+    <div class="lc-card"><div id="lcBadges" class="lc-badges"></div></div>
+
+    <h3 class="lc-h">Players</h3>
+    <div id="lcPicker" class="lc-picker"></div>
   </section>
 
   <!-- Profile popup (opens from View Profile) -->
@@ -140,6 +187,7 @@
   <script src="stats.js"></script>
   <script src="profile.js"></script>
   <script src="rankings.js"></script>
+  <script src="linechart.js"></script>
   <script src="update_info.js"></script>
   <script src="update_elo.js"></script>
   <script src="admin.js"></script>
