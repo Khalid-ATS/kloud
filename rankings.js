@@ -5,6 +5,8 @@ const COLORS = { elo: "#2dd4bf", games: "#e0a43a", win: "#2f9e55", acc: "#4aa3ff
 function setView(v) {
   $("profiles").classList.toggle("hidden", v !== "profiles");
   $("rankings").classList.toggle("hidden", v !== "rankings");
+  $("chart").classList.toggle("hidden", v !== "chart");
+  if (v === "chart") chartShown();
   document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   hideTip();
 }
@@ -129,6 +131,7 @@ function renderRankings() {
 function renderAll() {
   render();
   renderRankings();
+  renderChartPage();
 }
 
 function renderModeSegs() {
