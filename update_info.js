@@ -374,6 +374,7 @@ async function resetPlayer() {
   const { error } = await db.rpc(fn, { p_password: adminPassword, p_id: selectedId });
   if (error) { $("formError").textContent = "Reset failed: " + error.message; return; }
   await loadPlayers();
+  await logHistory([selectedId], [editMode], "admin");
   selectPlayer(selectedId);
   $("formNote").textContent = label + " stats reset to 0.";
 }
@@ -473,4 +474,5 @@ $("saveBtn").onclick = async () => {
 
   $("infoModal").classList.add("hidden");
   await loadPlayers();
+  await logHistory([data.id], ["solo", "duo"], "admin");
 };
