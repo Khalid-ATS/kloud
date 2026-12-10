@@ -1,7 +1,8 @@
 const LC_TZ = "Asia/Dubai";
 const LC_ELO = "#38b6ff";
 const LC_WON = "#2fb34e";
-const LC_PAD = { l: 60, r: 60, t: 14, b: 30 };
+const LC_PAD = { l: 60, r: 60, t: 14, b: 46 };
+const LC_EDGE = 26;
 
 const lcFmt = (o) => new Intl.DateTimeFormat("en-US", { timeZone: LC_TZ, ...o });
 const LC_F = {
@@ -108,11 +109,9 @@ function lcApply(data) {
   lcStatus = "ready";
   lcHover = -1;
   if (data.pts.length) {
-    let t0 = data.pts[0].t;
-    const t1 = Math.max(data.pts[data.pts.length - 1].t, Date.now());
-    if (t1 - t0 < 3600e3) t0 = t1 - 3600e3;
-    data.t0 = t0; data.t1 = t1;
-    lcV0 = t0; lcV1 = t1;
+    data.d0 = data.pts.length === 1 ? -1 : 0;
+    data.d1 = data.pts.length === 1 ? 1 : data.pts.length - 1;
+    lcV0 = data.d0; lcV1 = data.d1;
   }
   lcDrawAll();
   lcRenderInfo();
@@ -180,8 +179,8 @@ function lcRenderStats() {
     streak = fmt(n0(v.game_best_streak));
   }
   $("lcStats").innerHTML =
-    lcStat("elo", "Elo", elo) + lcStat("won", "Games Won", won) +
-    lcStat("rank", "Rank", rank) + lcStat("streak", "Peak Win Streak", streak);
+    lcStat("elo", "Elo", elo) + lcStat("rank", "Rank", rank) +
+    lcStat("won", "Games Won", won) + lcStat("streak", "Peak Win Streak", streak);
 }
 
 function lcRenderInfo() {
@@ -283,36 +282,25 @@ function lcNice(max, whole) {
   return whole ? Math.max(1, s) : s;
 }
 
-const LC_INTERVALS = [3600e3, 3 * 3600e3, 6 * 3600e3, 12 * 3600e3, 86400e3, 2 * 86400e3, 7 * 86400e3, 14 * 86400e3, 30 * 86400e3, 91 * 86400e3, 182 * 86400e3, 365 * 86400e3];
-const LC_OFFSET = 4 * 3600e3;
-
-function lcTickLabel(t, step) {
-  if (step < 86400e3) return LC_F.hour.format(t);
-  if (step < 60 * 86400e3) return LC_F.day.format(t);
-  return LC_F.month.format(t);
-}
-
-function lcMinWin() {
-  const span = lcData.t1 - lcData.t0;
-  return Math.min(span, Math.max(span / 200, 60e3));
-}
+const lcInner = (w) => w - LC_PAD.l - LC_PAD.r - 2 * LC_EDGE;
+const lcX = (i, w) => LC_PAD.l + LC_EDGE + (i - lcV0) / (lcV1 - lcV0) * lcInner(w);
+const lcMinWin = () => Math.min(lcData.d1 - lcData.d0, 2);
+const lcReady = () => lcStatus === "ready" && lcData && lcData.pts.length > 0;
 
 function lcClampView() {
-  const { t0, t1 } = lcData;
-  const w = Math.min(lcV1 - lcV0, t1 - t0);
-  if (lcV0 < t0) lcV0 = t0;
+  const { d0, d1 } = lcData;
+  const w = Math.min(lcV1 - lcV0, d1 - d0);
+  if (lcV0 < d0) lcV0 = d0;
   lcV1 = lcV0 + w;
-  if (lcV1 > t1) { lcV1 = t1; lcV0 = t1 - w; }
+  if (lcV1 > d1) { lcV1 = d1; lcV0 = d1 - w; }
 }
 
-function lcPath(ctx, pts, key, X, Y, tEnd) {
+function lcPath(ctx, pts, key, X, Y) {
   ctx.beginPath();
-  ctx.moveTo(X(pts[0].t), Y(pts[0][key]));
-  for (let i = 1; i < pts.length; i++) {
-    ctx.lineTo(X(pts[i].t), Y(pts[i - 1][key]));
-    ctx.lineTo(X(pts[i].t), Y(pts[i][key]));
-  }
-  ctx.lineTo(X(tEnd), Y(pts[pts.length - 1][key]));
+  pts.forEach((p, i) => {
+    if (i) ctx.lineTo(X(i), Y(p[key]));
+    else ctx.moveTo(X(i), Y(p[key]));
+  });
 }
 
 function lcDrawMain() {
@@ -326,18 +314,14 @@ function lcDrawMain() {
   ctx.font = "12px system-ui, sans-serif";
   ctx.textBaseline = "middle";
 
-  const ready = lcStatus === "ready" && lcData && lcData.pts.length;
+  const ready = lcReady();
   let eTop = 4, wTop = 4, eStep = 1, wStep = 1;
 
   if (ready) {
-    const pts = lcData.pts;
     let eMax = 1, wMax = 1;
-    let before = null;
-    for (const p of pts) {
-      if (p.t <= lcV0) before = p;
-      else if (p.t <= lcV1) { eMax = Math.max(eMax, p.elo); wMax = Math.max(wMax, p.won); }
-    }
-    if (before) { eMax = Math.max(eMax, before.elo); wMax = Math.max(wMax, before.won); }
+    lcData.pts.forEach((p, i) => {
+      if (i >= lcV0 - 1 && i <= lcV1 + 1) { eMax = Math.max(eMax, p.elo); wMax = Math.max(wMax, p.won); }
+    });
     eStep = lcNice(eMax, false); wStep = lcNice(wMax, true);
     eTop = eStep * 4; wTop = wStep * 4;
   }
@@ -353,9 +337,9 @@ function lcDrawMain() {
     ctx.fillText(fmt(wStep * i), R + 8, y);
   }
 
-  ctx.fillStyle = "#8b8b95";
   ctx.textAlign = "center";
   if (!ready) {
+    ctx.fillStyle = "#8b8b95";
     const msg = lcStatus === "loading" ? "Loading chart…"
       : lcStatus === "error" ? "Could not load the chart: " + lcErr
       : lcStatus === "ready" ? "No games recorded for this player yet."
@@ -365,47 +349,52 @@ function lcDrawMain() {
     return;
   }
 
-  const span = lcV1 - lcV0;
-  const X = (t) => L + (t - lcV0) / span * pw;
+  const pts = lcData.pts;
+  const X = (i) => lcX(i, w);
   const YE = (v) => B - v / eTop * ph;
   const YW = (v) => B - v / wTop * ph;
 
-  const maxTicks = Math.max(2, Math.floor(pw / 95));
-  let step = LC_INTERVALS[LC_INTERVALS.length - 1];
-  for (const iv of LC_INTERVALS) if (span / iv <= maxTicks) { step = iv; break; }
-  ctx.fillStyle = "#8b8b95";
-  for (let t = Math.ceil((lcV0 + LC_OFFSET) / step) * step - LC_OFFSET; t <= lcV1; t += step) {
-    const x = X(t);
-    ctx.fillText(lcTickLabel(t, step), Math.min(Math.max(x, L + 30), R - 30), B + 16);
+  const perPoint = lcInner(w) / (lcV1 - lcV0);
+  const every = Math.max(1, Math.ceil(84 / perPoint));
+  for (let i = Math.ceil(lcV0); i <= Math.floor(lcV1); i++) {
+    const p = pts[i];
+    if (!p || i % every !== 0) continue;
+    const x = X(i);
+    ctx.fillStyle = "#c9c9d1";
+    ctx.fillText(LC_F.day.format(p.t), x, B + 15);
+    ctx.fillStyle = "#8b8b95";
+    ctx.fillText(LC_F.time.format(p.t), x, B + 31);
   }
 
   ctx.save();
-  ctx.beginPath(); ctx.rect(L, T - 2, pw, ph + 4); ctx.clip();
+  ctx.beginPath(); ctx.rect(L, T - 8, pw, ph + 16); ctx.clip();
   ctx.lineWidth = 2.5; ctx.lineJoin = "round"; ctx.lineCap = "round";
-  const pts = lcData.pts;
-  lcPath(ctx, pts, "won", X, YW, lcData.t1);
-  ctx.strokeStyle = LC_WON; ctx.stroke();
-  lcPath(ctx, pts, "elo", X, YE, lcData.t1);
-  ctx.strokeStyle = LC_ELO; ctx.stroke();
-
-  const vis = pts.filter(p => p.t >= lcV0 && p.t <= lcV1);
-  if (vis.length <= 80) {
-    for (const p of vis) {
-      ctx.fillStyle = LC_WON; ctx.beginPath(); ctx.arc(X(p.t), YW(p.won), 3, 0, 7); ctx.fill();
-      ctx.fillStyle = LC_ELO; ctx.beginPath(); ctx.arc(X(p.t), YE(p.elo), 3, 0, 7); ctx.fill();
-    }
+  if (pts.length > 1) {
+    lcPath(ctx, pts, "won", X, YW);
+    ctx.strokeStyle = LC_WON; ctx.stroke();
+    lcPath(ctx, pts, "elo", X, YE);
+    ctx.strokeStyle = LC_ELO; ctx.stroke();
+  }
+  let visible = 0;
+  pts.forEach((p, i) => { if (i >= lcV0 && i <= lcV1) visible++; });
+  if (visible <= 80) {
+    pts.forEach((p, i) => {
+      if (i < lcV0 || i > lcV1) return;
+      ctx.fillStyle = LC_WON; ctx.beginPath(); ctx.arc(X(i), YW(p.won), 3.5, 0, 7); ctx.fill();
+      ctx.fillStyle = LC_ELO; ctx.beginPath(); ctx.arc(X(i), YE(p.elo), 3.5, 0, 7); ctx.fill();
+    });
   }
   ctx.restore();
 
   const tip = $("lcTip");
   if (lcHover >= 0 && pts[lcHover]) {
     const p = pts[lcHover], prev = pts[lcHover - 1];
-    const x = X(p.t);
+    const x = X(lcHover);
     ctx.strokeStyle = "#8b8b95"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, T); ctx.lineTo(Math.round(x) + 0.5, B); ctx.stroke();
     for (const [col, y] of [[LC_WON, YW(p.won)], [LC_ELO, YE(p.elo)]]) {
-      ctx.fillStyle = "#0d0d0f"; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill();
-      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.stroke();
+      ctx.fillStyle = "#0d0d0f"; ctx.beginPath(); ctx.arc(x, y, 5.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.stroke();
     }
     const de = prev ? ` <span>(${lcSigned(p.elo - prev.elo)})</span>` : "";
     const dw = prev ? ` <span>(${lcSigned(p.won - prev.won)})</span>` : "";
@@ -428,32 +417,17 @@ function lcDrawNav() {
   const s = lcSetup(c);
   if (!s) return;
   const { ctx, w, h } = s;
-  if (lcStatus !== "ready" || !lcData || !lcData.pts.length) return;
+  if (!lcReady()) return;
   const L = LC_PAD.l, R = w - LC_PAD.r, pw = R - L;
-  const { t0, t1, pts } = lcData;
-  const X = (t) => L + (t - t0) / (t1 - t0) * pw;
-  const eMax = Math.max(1, ...pts.map(p => p.elo));
-  const wMax = Math.max(1, ...pts.map(p => p.won));
-  const top = 8, bot = h - 8;
+  const { d0, d1 } = lcData;
+  const X = (u) => L + (u - d0) / (d1 - d0) * pw;
 
   ctx.fillStyle = "#16161a";
   ctx.beginPath(); ctx.roundRect(L, 4, pw, h - 8, 8); ctx.fill();
 
-  ctx.save();
-  ctx.beginPath(); ctx.rect(L, 0, pw, h); ctx.clip();
-  ctx.lineWidth = 1.5; ctx.lineJoin = "round";
-  lcPath(ctx, pts, "won", X, (v) => bot - v / wMax * (bot - top), t1);
-  ctx.strokeStyle = LC_WON; ctx.globalAlpha = 0.7; ctx.stroke();
-  lcPath(ctx, pts, "elo", X, (v) => bot - v / eMax * (bot - top), t1);
-  ctx.strokeStyle = LC_ELO; ctx.stroke();
-  ctx.globalAlpha = 1;
-
   const x0 = X(lcV0), x1 = X(lcV1);
-  ctx.fillStyle = "rgba(0,0,0,.5)";
-  ctx.fillRect(L, 0, x0 - L, h);
-  ctx.fillRect(x1, 0, R - x1, h);
-  ctx.restore();
-
+  ctx.fillStyle = "rgba(255,255,255,.07)";
+  ctx.beginPath(); ctx.roundRect(x0, 4, Math.max(x1 - x0, 2), h - 8, 6); ctx.fill();
   ctx.strokeStyle = "#6b6b78"; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.roundRect(x0, 4, Math.max(x1 - x0, 2), h - 8, 6); ctx.stroke();
   ctx.fillStyle = "#c9c9d1";
@@ -468,18 +442,14 @@ function lcDrawAll() {
 }
 
 /* ---------- Interaction ---------- */
-function lcLocalX(e, c) {
-  return e.clientX - c.getBoundingClientRect().left;
-}
+const lcLocalX = (e, c) => e.clientX - c.getBoundingClientRect().left;
 
 function lcNearest(mx, w) {
-  if (!lcData || lcStatus !== "ready") return -1;
-  const L = LC_PAD.l, pw = w - LC_PAD.l - LC_PAD.r;
-  const span = lcV1 - lcV0;
+  if (!lcReady()) return -1;
   let best = -1, bd = Infinity;
   lcData.pts.forEach((p, i) => {
-    if (p.t < lcV0 || p.t > lcV1) return;
-    const d = Math.abs(L + (p.t - lcV0) / span * pw - mx);
+    if (i < lcV0 || i > lcV1) return;
+    const d = Math.abs(lcX(i, w) - mx);
     if (d < bd) { bd = d; best = i; }
   });
   return best;
@@ -489,11 +459,10 @@ function lcInitInput() {
   const main = $("lcMain"), nav = $("lcNav");
 
   main.addEventListener("pointermove", (e) => {
-    if (lcStatus !== "ready" || !lcData || !lcData.pts.length) return;
+    if (!lcReady()) return;
     const mx = lcLocalX(e, main);
     if (lcPan) {
-      const pw = main.clientWidth - LC_PAD.l - LC_PAD.r;
-      const dt = -(mx - lcPan.x) / pw * lcPan.w;
+      const dt = -(mx - lcPan.x) / lcInner(main.clientWidth) * lcPan.w;
       lcV0 = lcPan.v0 + dt; lcV1 = lcV0 + lcPan.w;
       lcClampView();
       lcHover = -1;
@@ -504,7 +473,7 @@ function lcInitInput() {
   });
   main.addEventListener("pointerleave", () => { lcHover = -1; lcDrawMain(); });
   main.addEventListener("pointerdown", (e) => {
-    if (lcStatus !== "ready" || !lcData || !lcData.pts.length) return;
+    if (!lcReady()) return;
     main.setPointerCapture(e.pointerId);
     lcPan = { x: lcLocalX(e, main), v0: lcV0, w: lcV1 - lcV0 };
     main.style.cursor = "grabbing";
@@ -513,63 +482,59 @@ function lcInitInput() {
   main.addEventListener("pointerup", endPan);
   main.addEventListener("pointercancel", endPan);
   main.addEventListener("dblclick", () => {
-    if (!lcData || !lcData.pts.length) return;
-    lcV0 = lcData.t0; lcV1 = lcData.t1;
+    if (!lcReady()) return;
+    lcV0 = lcData.d0; lcV1 = lcData.d1;
     lcDrawAll();
   });
   main.addEventListener("wheel", (e) => {
-    if (lcStatus !== "ready" || !lcData || !lcData.pts.length) return;
+    if (!lcReady()) return;
     e.preventDefault();
-    const pw = main.clientWidth - LC_PAD.l - LC_PAD.r;
-    const mx = Math.min(Math.max(lcLocalX(e, main) - LC_PAD.l, 0), pw);
+    const inner = lcInner(main.clientWidth);
+    const f = Math.min(Math.max((lcLocalX(e, main) - LC_PAD.l - LC_EDGE) / inner, 0), 1);
     const w = lcV1 - lcV0;
-    const nw = Math.min(Math.max(w * (e.deltaY < 0 ? 0.8 : 1.25), lcMinWin()), lcData.t1 - lcData.t0);
-    const ta = lcV0 + mx / pw * w;
-    lcV0 = ta - mx / pw * nw;
+    const nw = Math.min(Math.max(w * (e.deltaY < 0 ? 0.8 : 1.25), lcMinWin()), lcData.d1 - lcData.d0);
+    const ua = lcV0 + f * w;
+    lcV0 = ua - f * nw;
     lcV1 = lcV0 + nw;
     lcClampView();
     lcHover = -1;
     lcDrawAll();
   }, { passive: false });
 
-  const navX = (t) => LC_PAD.l + (t - lcData.t0) / (lcData.t1 - lcData.t0) * (nav.clientWidth - LC_PAD.l - LC_PAD.r);
+  const navW = () => nav.clientWidth - LC_PAD.l - LC_PAD.r;
+  const navX = (u) => LC_PAD.l + (u - lcData.d0) / (lcData.d1 - lcData.d0) * navW();
   const navPick = (e) => {
     const x = lcLocalX(e, nav);
-    const x0 = navX(lcV0), x1 = navX(lcV1);
-    if (Math.abs(x - x0) <= 10) return "l";
-    if (Math.abs(x - x1) <= 10) return "r";
+    if (Math.abs(x - navX(lcV0)) <= 10) return "l";
+    if (Math.abs(x - navX(lcV1)) <= 10) return "r";
     return "move";
   };
 
   nav.addEventListener("pointerdown", (e) => {
-    if (lcStatus !== "ready" || !lcData || !lcData.pts.length) return;
+    if (!lcReady()) return;
     nav.setPointerCapture(e.pointerId);
     const kind = navPick(e);
-    const pw = nav.clientWidth - LC_PAD.l - LC_PAD.r;
     const x = lcLocalX(e, nav);
-    const x0 = navX(lcV0), x1 = navX(lcV1);
-    if (kind === "move" && (x < x0 || x > x1)) {
+    if (kind === "move" && (x < navX(lcV0) || x > navX(lcV1))) {
       const w = lcV1 - lcV0;
-      const tc = lcData.t0 + (x - LC_PAD.l) / pw * (lcData.t1 - lcData.t0);
-      lcV0 = tc - w / 2; lcV1 = lcV0 + w;
+      const uc = lcData.d0 + (x - LC_PAD.l) / navW() * (lcData.d1 - lcData.d0);
+      lcV0 = uc - w / 2; lcV1 = lcV0 + w;
       lcClampView();
       lcDrawAll();
     }
     lcNavDrag = { kind, x, v0: lcV0, v1: lcV1 };
   });
   nav.addEventListener("pointermove", (e) => {
-    if (lcStatus !== "ready" || !lcData || !lcData.pts.length) return;
+    if (!lcReady()) return;
     if (!lcNavDrag) {
-      const k = navPick(e);
-      nav.style.cursor = k === "move" ? "grab" : "ew-resize";
+      nav.style.cursor = navPick(e) === "move" ? "grab" : "ew-resize";
       return;
     }
-    const pw = nav.clientWidth - LC_PAD.l - LC_PAD.r;
-    const dt = (lcLocalX(e, nav) - lcNavDrag.x) / pw * (lcData.t1 - lcData.t0);
+    const dt = (lcLocalX(e, nav) - lcNavDrag.x) / navW() * (lcData.d1 - lcData.d0);
     const { kind, v0, v1 } = lcNavDrag;
     const min = lcMinWin();
-    if (kind === "l") lcV0 = Math.min(Math.max(v0 + dt, lcData.t0), v1 - min);
-    else if (kind === "r") lcV1 = Math.max(Math.min(v1 + dt, lcData.t1), v0 + min);
+    if (kind === "l") lcV0 = Math.min(Math.max(v0 + dt, lcData.d0), v1 - min);
+    else if (kind === "r") lcV1 = Math.max(Math.min(v1 + dt, lcData.d1), v0 + min);
     else { lcV0 = v0 + dt; lcV1 = v1 + dt; lcClampView(); }
     lcHover = -1;
     lcDrawAll();
