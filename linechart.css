@@ -1,0 +1,71 @@
+.lc-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 20px; }
+.lc-name {
+  background: none; border: none; padding: 0; margin: 0; text-align: left;
+  color: var(--text); font: inherit; font-size: 30px; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 10px; cursor: pointer; align-self: flex-start;
+}
+.lc-name:disabled { color: var(--muted); cursor: default; }
+.lc-name:not(:disabled):hover { text-decoration: underline; }
+.lc-ext svg { width: 20px; height: 20px; stroke: var(--muted); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.lc-sub { color: var(--muted); font-size: 14px; }
+
+.lc-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.lc-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+.lc-left { display: flex; flex-direction: column; gap: 14px; }
+.lc-left .seg { align-self: center; }
+.lc-left .seg button { padding: 8px 18px; }
+.lc-pfp {
+  width: 100%; aspect-ratio: 1; border-radius: 14px; background: var(--panel2);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 84px; font-weight: 700; color: var(--muted); overflow: hidden;
+}
+.lc-pfp img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; padding-top: 4px; }
+.lc-stat { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.lc-stat svg { width: 22px; height: 22px; stroke: var(--muted); fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; margin-top: 2px; }
+.lc-stat small { display: block; color: var(--muted); font-size: 12px; }
+.lc-stat b { font-size: 16px; overflow-wrap: anywhere; }
+
+.lc-chartcard { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lc-chartwrap { position: relative; }
+#lcMain { width: 100%; height: 330px; display: block; touch-action: pan-y; cursor: crosshair; }
+#lcNav { width: 100%; height: 64px; display: block; touch-action: none; }
+.lc-legend { display: flex; gap: 20px; justify-content: center; font-size: 12px; color: var(--muted); }
+.lc-legend i, .lc-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+.lc-tip {
+  position: absolute; display: none; pointer-events: none; z-index: 3;
+  background: #101014; border: 1px solid var(--border); border-radius: 10px;
+  padding: 9px 12px; font-size: 12px; line-height: 1.6; white-space: nowrap;
+}
+.lc-tip span { color: var(--muted); }
+.lc-tt-date { font-weight: 700; }
+.lc-tt-time { color: var(--muted); margin-bottom: 2px; }
+
+.lc-info { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.lc-infocard { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: center; }
+.lc-infocard small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.lc-infocard b { font-size: 16px; overflow-wrap: anywhere; }
+
+.lc-h { font-size: 20px; margin: 28px 0 12px; }
+.lc-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 40px; }
+.lc-badges .bchip { margin: 0; }
+.lc-muted { color: var(--muted); font-size: 14px; }
+
+.lc-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.lc-pcard {
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  padding: 12px; color: var(--text); font: inherit; cursor: pointer;
+}
+.lc-pcard:hover { background: var(--panel2); }
+.lc-pcard.on { border-color: #c9c9d1; background: var(--panel2); }
+.lc-pcard .avatar { width: 44px; height: 44px; font-size: 18px; }
+.lc-pinfo { min-width: 0; }
+.lc-pname { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-psub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+@media (max-width: 900px) {
+  .lc-grid { grid-template-columns: 1fr; }
+  .lc-left { max-width: 360px; }
+  .lc-info { grid-template-columns: 1fr; }
+}
